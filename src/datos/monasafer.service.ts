@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Datos, historial, mesDe, montoBase, proyectar, resumenDelMes, sumarMeses } from '../motor';
+import { Datos, historial, ingresoDelMes, mesDe, montoBase, proyectar, resumenDelMes, sumarMeses } from '../motor';
 import { hashClave, Tokens, verificarClave } from '../auth/tokens';
 import { googleClientId, VerificadorGoogle } from '../auth/google';
 import { Sesiones } from '../auth/usuario.guard';
@@ -245,21 +245,53 @@ export class MonasaferService implements Sesiones {
     return this.perfilPublico(u);
   }
 
-  /** Suma el ingreso del mes actual al saldo, una sola vez por mes. */
-  async cobrarIngreso(usuarioId: string) {
+  /**
+   * Ingreso distinto en un mes (Fede, 29/12): el de enero en 0 porque ya lo cobraste, o más
+   * por el aguinaldo. `null` lo saca y ese mes vuelve al de siempre. Meses pasados no.
+   */
+  async ingresoDelMes(usuarioId: string, mes: string, monto: number | null) {
+    if (mes < mesDe(this.hoy()))
+      throw new BadRequestException('Los meses pasados no se cambian');
+    const id = oid(usuarioId);
+    await this.usuarios.updateOne({ _id: id }, { $pull: { ingresoMeses: { mes } } });
+    if (monto !== null)
+      await this.usuarios.updateOne(
+        { _id: id },
+        { $push: { ingresoMeses: { $each: [{ mes, monto }], $sort: { mes: 1 } } } },
+      );
+    return this.perfil(usuarioId);
+  }
+
+  /**
+   * Suma el ingreso del mes actual al saldo, una sola vez por mes. Como al pagar (Fede,
+   * 29/12): con `cuentaId` entra a esa cuenta (`cantidad` en su moneda) y con `'ninguna'`
+   * queda cobrado sin sumar a nada (ya lo habías puesto en el saldo).
+   */
+  async cobrarIngreso(
+    usuarioId: string,
+    cuentaId: string | null = null,
+    cantidad: number | null = null,
+  ) {
     const actual = mesDe(this.hoy());
     const u = await this.usuario(usuarioId);
-    if (!u.ingresoMensual)
-      throw new BadRequestException('No hay ingreso mensual configurado');
+    const monto = ingresoDelMes(u, actual);
+    if (!monto)
+      throw new BadRequestException('No hay ingreso para cobrar este mes');
+    const destino = await this.origenDelPago(usuarioId, u.moneda, cuentaId, monto, cantidad);
     const r = await this.usuarios.findOneAndUpdate(
       { _id: u._id, ingresoCobradoMes: { $ne: actual } },
       {
-        $inc: { saldo: u.ingresoMensual.monto },
+        ...(destino.cuenta || destino.sinSaldo ? {} : { $inc: { saldo: monto } }),
         $set: { ingresoCobradoMes: actual },
       },
       { new: true },
     );
     if (!r) throw new ConflictException('El ingreso de este mes ya se cobró');
+    if (destino.cuenta)
+      await this.cuentas.updateOne(
+        { _id: destino.cuenta._id },
+        { $inc: { saldo: destino.cantidad } },
+      );
     return this.perfilPublico(r);
   }
 
@@ -810,6 +842,7 @@ export class MonasaferService implements Sesiones {
         saldo: u.saldo,
         ingresoMensual: u.ingresoMensual,
         ingresoCobradoMes: u.ingresoCobradoMes,
+        ingresoMeses: this.ingresoMesesPublico(u, actual),
       },
       gastos: gastos.map((g) => this.gastoPublico(g)),
       estados: estados.map((e) => ({
@@ -949,7 +982,15 @@ export class MonasaferService implements Sesiones {
         ? { monto: u.ingresoMensual.monto, diaCobro: u.ingresoMensual.diaCobro }
         : null,
       ingresoCobradoMes: u.ingresoCobradoMes,
+      ingresoMeses: this.ingresoMesesPublico(u, mesDe(this.hoy())),
     };
+  }
+
+  /** Los ingresos propios de un mes, desde el actual (los pasados ya no cuentan). */
+  private ingresoMesesPublico(u: { ingresoMeses?: { mes: string; monto: number }[] }, desde: string) {
+    return (u.ingresoMeses ?? [])
+      .filter((i) => i.mes >= desde)
+      .map((i) => ({ mes: i.mes, monto: i.monto }));
   }
 
   private gastoPublico(g: GastoDb & { _id: unknown }) {

@@ -774,6 +774,50 @@ describe('API de Monasafer', () => {
   });
 
   // Fede, 3/11: "cuando marcás pago un gasto, que pregunte de qué cuenta sacar la plata".
+  it('ingreso distinto en un mes y cobrar sin sumar a ninguna cuenta (Fede, 29/12)', async () => {
+    const { auth } = await cuenta('ingreso-mes@test.com');
+    await http
+      .patch('/perfil')
+      .set(auth)
+      .send({ saldo: USD(1000), ingresoMensual: { monto: USD(800), diaCobro: 1 } })
+      .expect(200);
+    // El sueldo de noviembre ya se cobró antes: noviembre va en 0, diciembre sigue en 800
+    const p = (await http.put('/perfil/ingreso/2026-11').set(auth).send({ monto: 0 }).expect(200)).body;
+    expect(p.ingresoMeses).toEqual([{ mes: '2026-11', monto: 0 }]);
+    expect((await http.get('/meses/2026-11').set(auth)).body.ingreso).toBe(0);
+    expect((await http.get('/meses/2026-12').set(auth)).body.ingreso).toBe(USD(800));
+    expect((await http.get('/datos').set(auth)).body.perfil.ingresoMeses).toEqual([{ mes: '2026-11', monto: 0 }]);
+    // Cambiarlo de nuevo pisa el anterior; null lo saca
+    await http.put('/perfil/ingreso/2026-11').set(auth).send({ monto: USD(900) }).expect(200);
+    expect((await http.get('/meses/2026-11').set(auth)).body.ingreso).toBe(USD(900));
+    expect((await http.put('/perfil/ingreso/2026-11').set(auth).send({ monto: null }).expect(200)).body.ingresoMeses).toEqual([]);
+    await http.put('/perfil/ingreso/2026-09').set(auth).send({ monto: 0 }).expect(400);
+
+    // Este mes con otro monto: cobrar suma ese. Con 'ninguna' queda cobrado sin tocar el saldo
+    await http.put('/perfil/ingreso/2026-10').set(auth).send({ monto: USD(850) }).expect(200);
+    expect((await http.get('/meses/2026-10').set(auth)).body.ingreso).toBe(USD(850));
+    const r = (await http.post('/perfil/cobrar-ingreso').set(auth).send({ cuentaId: 'ninguna' }).expect(200)).body;
+    expect(r).toMatchObject({ saldo: USD(1000), ingresoCobradoMes: '2026-10' });
+    expect((await http.get('/meses/2026-10').set(auth)).body.ingreso).toBe(0);
+  });
+
+  it('cobrar el sueldo a otra cuenta', async () => {
+    const { auth } = await cuenta('cobrar-cuenta@test.com');
+    await http
+      .patch('/perfil')
+      .set(auth)
+      .send({ saldo: USD(100), ingresoMensual: { monto: USD(800), diaCobro: 1 } })
+      .expect(200);
+    const mp = (await http.post('/cuentas').set(auth).send({ nombre: 'MP', moneda: 'USD' }).expect(201)).body;
+    await http.put('/perfil/ingreso/2026-10').set(auth).send({ monto: 0 }).expect(200);
+    await http.post('/perfil/cobrar-ingreso').set(auth).expect(400);
+    await http.put('/perfil/ingreso/2026-10').set(auth).send({ monto: null }).expect(200);
+    const r = (await http.post('/perfil/cobrar-ingreso').set(auth).send({ cuentaId: mp.id }).expect(200)).body;
+    expect(r.saldo).toBe(USD(100));
+    const cuentas = (await http.get('/cuentas').set(auth).expect(200)).body;
+    expect(cuentas.find((c: { id: string }) => c.id === mp.id).saldo).toBe(USD(800));
+  });
+
   it('pagar y usar reservas desde otra cuenta, y desmarcar la devuelve ahí', async () => {
     const { auth } = await cuenta('pagar-cuenta@test.com');
     await http.patch('/perfil').set(auth).send({ saldo: USD(1000) }).expect(200);

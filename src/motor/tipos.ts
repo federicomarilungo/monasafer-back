@@ -63,8 +63,18 @@ export interface Perfil {
   /** Plata real en cuenta hoy. */
   saldo: number;
   ingresoMensual?: { monto: number; diaCobro: number } | null;
+  /**
+   * Ingreso distinto en un mes puntual (Fede, 29/12): el sueldo de enero que ya cobraste en
+   * diciembre queda en 0, o un mes con aguinaldo. Manda sobre `ingresoMensual` ese mes.
+   */
+  ingresoMeses?: IngresoDelMes[] | null;
   /** Último mes cuyo ingreso ya se sumó al saldo. */
   ingresoCobradoMes?: Mes | null;
+}
+
+export interface IngresoDelMes {
+  mes: Mes;
+  monto: number;
 }
 
 /** Plata que entró aparte del ingreso mensual (ya está sumada al saldo). */

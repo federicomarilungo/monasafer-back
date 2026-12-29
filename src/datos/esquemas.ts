@@ -9,6 +9,13 @@ export class IngresoMensual {
   @Prop({ required: true, min: 1, max: 31 }) diaCobro: number;
 }
 
+/** Ingreso distinto en un mes puntual (Fede, 29/12): 0 si ese sueldo ya se cobró antes. */
+@Schema({ _id: false })
+export class IngresoMes {
+  @Prop({ required: true }) mes: string;
+  @Prop({ required: true }) monto: number;
+}
+
 export const MONEDAS = ['USD', 'ARS', 'EUR', 'MXN', 'CLP', 'COP', 'UYU', 'PEN', 'BRL'];
 export const IDIOMAS = ['es', 'en'];
 
@@ -47,6 +54,8 @@ export class Usuario {
   @Prop({ type: SchemaFactory.createForClass(IngresoMensual), default: null })
   ingresoMensual: IngresoMensual | null;
   @Prop({ type: String, default: null }) ingresoCobradoMes: string | null;
+  @Prop({ type: [SchemaFactory.createForClass(IngresoMes)], default: [] })
+  ingresoMeses: IngresoMes[];
   /** Cómo se llama la cuenta principal cuando hay otras (default "Cuenta principal"). */
   @Prop({ default: '' }) nombreCuentaPrincipal: string;
 }

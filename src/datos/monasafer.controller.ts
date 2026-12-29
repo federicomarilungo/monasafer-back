@@ -170,8 +170,26 @@ export class MonasaferController {
 
   @Post('perfil/cobrar-ingreso')
   @HttpCode(200)
-  cobrarIngreso(@UsuarioId() u: string) {
-    return this.s.cobrarIngreso(u);
+  cobrarIngreso(@UsuarioId() u: string, @Body() body: unknown) {
+    // Body opcional como al pagar: {cuentaId, cantidad}; 'ninguna' no suma a nada (Fede, 29/12).
+    const b =
+      body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    return this.s.cobrarIngreso(
+      u,
+      b.cuentaId ? v.texto(b.cuentaId, 'cuentaId', 40) : null,
+      b.cantidad == null ? null : v.monto(b.cantidad, 'cantidad'),
+    );
+  }
+
+  @Put('perfil/ingreso/:mes')
+  ingresoDelMes(
+    @UsuarioId() u: string,
+    @Param('mes') mes: string,
+    @Body() body: unknown,
+  ) {
+    // {monto}: el ingreso de ese mes (0 si ya se cobró); null vuelve al de siempre.
+    const b = v.objeto(body);
+    return this.s.ingresoDelMes(u, v.mes(mes), b.monto === null ? null : v.monto(b.monto));
   }
 
   @Post('ingresos')

@@ -167,6 +167,31 @@ describe('proyectar', () => {
     expect(proyectar(sinCobrar, hoy, '2026-10')[0].balance).toBe(USD(1550));
   });
 
+  it('ingreso distinto en un mes (Fede, 29/12): el sueldo de noviembre ya cobrado va en 0', () => {
+    const conIngreso = {
+      ...base,
+      perfil: { ...base.perfil, ingresoMeses: [{ mes: '2026-11', monto: 0 }] },
+    };
+    const [, nov, dic] = proyectar(conIngreso, hoy, '2026-12');
+    // nov: 750 + 0 - 660 = 90; dic vuelve al de siempre: 90 + 800 - 600 = 290
+    expect(nov.ingreso).toBe(0);
+    expect(nov.balance).toBe(USD(90));
+    expect(dic.ingreso).toBe(USD(800));
+    expect(dic.balance).toBe(USD(290));
+  });
+
+  it('el ingreso propio del mes actual se usa mientras no se cobró', () => {
+    const datos = {
+      ...base,
+      perfil: {
+        ...base.perfil,
+        ingresoCobradoMes: '2026-09',
+        ingresoMeses: [{ mes: '2026-10', monto: USD(1000) }],
+      },
+    };
+    expect(proyectar(datos, hoy, '2026-10')[0].ingreso).toBe(USD(1000));
+  });
+
   it('un monto distinto en un mes no cambia los otros meses', () => {
     const conCambio = {
       ...base,

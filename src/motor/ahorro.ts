@@ -1,3 +1,4 @@
+import { ingresoDelMes } from './balance';
 import { Datos, Mes, ResumenMes } from './tipos';
 
 /**
@@ -30,7 +31,7 @@ export function partirBalance(
   r: ResumenMes,
   ahorros: Ahorro[] = [],
 ): BalancePartido {
-  const ingreso = datos.perfil.ingresoMensual?.monto ?? 0;
+  const ingreso = ingresoDelMes(datos.perfil, r.mes);
   const gastos = r.gastos.reduce(
     (s, l) =>
       s + (l.tipo === 'reserva' ? Math.max(l.monto, l.usado ?? 0) : l.monto),
