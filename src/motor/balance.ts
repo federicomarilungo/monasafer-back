@@ -1,10 +1,16 @@
 import { diasDelMes, mesDe, sumarMeses } from './meses';
 import { Datos, Gasto, LineaGasto, Mes, Perfil, ResumenMes } from './tipos';
 
-/** Ingreso de un mes: el propio de ese mes si se cambió, si no el de todos los meses. */
+/**
+ * Lo que falta cobrar de un mes (Fede, 29/12, "los ingresos pasan a ser como los gastos"):
+ * el propio de ese mes si se cambió, si no el de todos los meses. Cobrado, queda en 0 hasta
+ * que se cargue otro ingreso que todavía va a entrar ese mes.
+ */
 export function ingresoDelMes(perfil: Perfil, mes: Mes): number {
   const propio = perfil.ingresoMeses?.find((i) => i.mes === mes);
-  return propio ? propio.monto : (perfil.ingresoMensual?.monto ?? 0);
+  if (propio) return propio.monto;
+  if (perfil.ingresoCobradoMes === mes) return 0;
+  return perfil.ingresoMensual?.monto ?? 0;
 }
 
 /** ¿El gasto se ve en ese mes? Los meses 'AAAA-MM' se comparan como texto. */
@@ -136,9 +142,7 @@ export function proyectar(datos: Datos, hoy: Date, hasta: Mes): ResumenMes[] {
   const resumenes: ResumenMes[] = [];
   let inicio = datos.perfil.saldo;
   for (let mes = actual; mes <= hasta; mes = sumarMeses(mes, 1)) {
-    const yaCobrado =
-      mes === actual && datos.perfil.ingresoCobradoMes === actual;
-    const ingreso = yaCobrado ? 0 : ingresoDelMes(datos.perfil, mes);
+    const ingreso = ingresoDelMes(datos.perfil, mes);
     const gastos = lineas(datos, mes, hoy);
     const totalPendiente = gastos.reduce((s, l) => s + l.pendiente, 0);
     const balance = inicio + ingreso - totalPendiente;

@@ -263,7 +263,7 @@ export class MonasaferService implements Sesiones {
   }
 
   /**
-   * Suma el ingreso del mes actual al saldo, una sola vez por mes. Como al pagar (Fede,
+   * Suma al saldo lo que falta cobrar del mes actual y lo deja en 0. Como al pagar (Fede,
    * 29/12): con `cuentaId` entra a esa cuenta (`cantidad` en su moneda) y con `'ninguna'`
    * queda cobrado sin sumar a nada (ya lo habías puesto en el saldo).
    */
@@ -275,17 +275,31 @@ export class MonasaferService implements Sesiones {
     const actual = mesDe(this.hoy());
     const u = await this.usuario(usuarioId);
     const monto = ingresoDelMes(u, actual);
-    if (!monto)
+    if (!monto) {
+      if (u.ingresoCobradoMes === actual)
+        throw new ConflictException('El ingreso de este mes ya se cobró');
       throw new BadRequestException('No hay ingreso para cobrar este mes');
+    }
     const destino = await this.origenDelPago(usuarioId, u.moneda, cuentaId, monto, cantidad);
-    const r = await this.usuarios.findOneAndUpdate(
-      { _id: u._id, ingresoCobradoMes: { $ne: actual } },
-      {
-        ...(destino.cuenta || destino.sinSaldo ? {} : { $inc: { saldo: monto } }),
-        $set: { ingresoCobradoMes: actual },
-      },
-      { new: true },
-    );
+    // Cobrado, lo que falta del mes queda en 0 (se puede cargar otro que va a entrar).
+    // El filtro hace que dos toques no lo cobren dos veces.
+    const propio = (u.ingresoMeses ?? []).some((i) => i.mes === actual);
+    const suma = destino.cuenta || destino.sinSaldo ? {} : { $inc: { saldo: monto } };
+    const r = propio
+      ? await this.usuarios.findOneAndUpdate(
+          { _id: u._id, ingresoMeses: { $elemMatch: { mes: actual, monto } } },
+          { ...suma, $set: { ingresoCobradoMes: actual, 'ingresoMeses.$.monto': 0 } },
+          { new: true },
+        )
+      : await this.usuarios.findOneAndUpdate(
+          { _id: u._id, ingresoCobradoMes: { $ne: actual }, 'ingresoMeses.mes': { $ne: actual } },
+          {
+            ...suma,
+            $set: { ingresoCobradoMes: actual },
+            $push: { ingresoMeses: { $each: [{ mes: actual, monto: 0 }], $sort: { mes: 1 } } },
+          },
+          { new: true },
+        );
     if (!r) throw new ConflictException('El ingreso de este mes ya se cobró');
     if (destino.cuenta)
       await this.cuentas.updateOne(

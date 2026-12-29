@@ -799,6 +799,13 @@ describe('API de Monasafer', () => {
     const r = (await http.post('/perfil/cobrar-ingreso').set(auth).send({ cuentaId: 'ninguna' }).expect(200)).body;
     expect(r).toMatchObject({ saldo: USD(1000), ingresoCobradoMes: '2026-10' });
     expect((await http.get('/meses/2026-10').set(auth)).body.ingreso).toBe(0);
+    await http.post('/perfil/cobrar-ingreso').set(auth).expect(409);
+    // Cobrado, se puede cargar otro ingreso que va a entrar este mes y cobrarlo
+    await http.put('/perfil/ingreso/2026-10').set(auth).send({ monto: USD(200) }).expect(200);
+    expect((await http.get('/meses/2026-10').set(auth)).body.ingreso).toBe(USD(200));
+    expect((await http.post('/perfil/cobrar-ingreso').set(auth).expect(200)).body.saldo).toBe(USD(1200));
+    expect((await http.get('/meses/2026-10').set(auth)).body.ingreso).toBe(0);
+    await http.post('/perfil/cobrar-ingreso').set(auth).expect(409);
   });
 
   it('cobrar el sueldo a otra cuenta', async () => {

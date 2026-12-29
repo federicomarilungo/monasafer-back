@@ -31,7 +31,11 @@ export function partirBalance(
   r: ResumenMes,
   ahorros: Ahorro[] = [],
 ): BalancePartido {
-  const ingreso = ingresoDelMes(datos.perfil, r.mes);
+  // El sueldo ya cobrado cuenta entero como del mes (ya está en el saldo).
+  const ingreso =
+    datos.perfil.ingresoCobradoMes === r.mes
+      ? (datos.perfil.ingresoMensual?.monto ?? 0)
+      : ingresoDelMes(datos.perfil, r.mes);
   const gastos = r.gastos.reduce(
     (s, l) =>
       s + (l.tipo === 'reserva' ? Math.max(l.monto, l.usado ?? 0) : l.monto),
