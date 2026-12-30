@@ -271,6 +271,8 @@ export function promptSistema(p: {
   saldo?: number;
   ingreso?: { monto: number; diaCobro: number } | null;
   cartera?: { ticker: string; cantidad: number }[];
+  /** Lo que armó Métricas: gasto por mes, por categoría y con qué gastos (texto del front). */
+  resumenGastos?: string | null;
 }): string {
   const mes = mesDe(p.hoy);
   const lista = p.gastos.length
@@ -297,7 +299,18 @@ Reglas:
 - Respuestas cortas, cálidas y con un toque de humor de mona, en ${p.idioma === 'en' ? 'inglés' : 'castellano rioplatense'}. Nada de consejos financieros ni temas ajenos a la app.
 La persona se llama ${p.nombre || '(sin nombre)'}.${p.saldo !== undefined ? ` Saldo hoy: ${p.saldo / 100} ${p.moneda}.` : ''}${p.ingreso ? ` Ingreso: ${p.ingreso.monto / 100} ${p.moneda} por mes, cobra el día ${p.ingreso.diaCobro}.` : ''}
 Sus gastos activos:
-${lista}${p.cartera?.length ? `\nSu cartera de inversiones hoy: ${p.cartera.map((c) => `${c.ticker} ${c.cantidad}`).join(', ')}.` : ''}`;
+${lista}${p.cartera?.length ? `\nSu cartera de inversiones hoy: ${p.cartera.map((c) => `${c.ticker} ${c.cantidad}`).join(', ')}.` : ''}${p.resumenGastos ? resumenParaMona(p.resumenGastos) : ''}`;
+}
+
+/**
+ * La persona tocó "Preguntale a Mona" en Métricas (Fede, 30/12/2026): quiere entender en qué
+ * se le va la plata para gastar menos. Ahí sí van ideas para recortar gastos (no de inversión).
+ */
+function resumenParaMona(resumen: string): string {
+  return `
+La persona viene de Métricas y quiere entender en qué se le va la plata para gastar menos. Esto es lo que gastó y tiene anotado, mes por mes y por categoría (lo armó la app, los números son de verdad):
+${resumen}
+En esta charla sí podés dar ideas concretas para gastar menos: decí en qué categoría y en qué gastos se le va más, qué mes se disparó y por qué (con los gastos de ese mes), qué subió contra su promedio y 2 o 3 recortes posibles con cuánto ahorraría por mes. Usá los números del resumen, no inventes. Nada de consejos de inversión. Podés usar listas cortas.`;
 }
 
 /** Historial del chat → mensajes de la API: empieza con el usuario, alterna y termina con el usuario. */

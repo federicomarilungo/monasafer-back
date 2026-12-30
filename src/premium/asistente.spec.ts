@@ -1,4 +1,4 @@
-import { interpretarHerramienta, mensajesApi, GastoContexto } from './asistente';
+import { interpretarHerramienta, mensajesApi, promptSistema, GastoContexto } from './asistente';
 
 const hoy = new Date(2026, 9, 20); // 20/10/2026
 const gastos: GastoContexto[] = [
@@ -168,5 +168,18 @@ describe('asistente: interpretar lo que propone el modelo', () => {
         { type: 'text', text: 'cargá mi cartera' },
       ],
     }]);
+  });
+});
+
+describe('asistente: resumen de Métricas', () => {
+  const base = { hoy: new Date('2026-12-30T12:00:00Z'), moneda: 'ARS', idioma: 'es', nombre: 'Fede', gastos: [] };
+  it('sin resumen, el prompt no habla de recortar gastos', () => {
+    expect(promptSistema(base)).not.toContain('viene de Métricas');
+  });
+  it('con resumen, lo suma y habilita ideas para gastar menos', () => {
+    const p = promptSistema({ ...base, resumenGastos: 'dic 2026: 9.272.899 (Otros 4.000.000: Regalos 2.500.000)' });
+    expect(p).toContain('viene de Métricas');
+    expect(p).toContain('Regalos 2.500.000');
+    expect(p).toContain('gastar menos');
   });
 });

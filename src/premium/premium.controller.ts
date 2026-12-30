@@ -58,7 +58,12 @@ export class PremiumController {
         throw new BadRequestException('cada mensaje: {rol: usuario|mona, texto}');
       return { rol: o.rol, texto: o.texto.slice(0, 1000) };
     });
-    return this.s.asistente(u, chat, imagen(v.objeto(body).imagen));
+    // Resumen de Métricas que arma el front al tocar "Preguntale a Mona" (Fede, 30/12/2026).
+    const c = v.objeto(body).contexto;
+    if (c !== undefined && c !== null && typeof c !== 'string')
+      throw new BadRequestException('contexto: texto');
+    const contexto = typeof c === 'string' ? c.slice(0, 6000).trim() || null : null;
+    return this.s.asistente(u, chat, imagen(v.objeto(body).imagen), contexto);
   }
 
   @Post('premium/suscribir')

@@ -100,7 +100,12 @@ export class PremiumService {
 
   // ---- Asistente (S3) ----
 
-  async asistente(usuarioId: string, chat: MensajeChat[], imagen: ImagenChat | null = null) {
+  async asistente(
+    usuarioId: string,
+    chat: MensajeChat[],
+    imagen: ImagenChat | null = null,
+    contexto: string | null = null,
+  ) {
     if (!this.ia.configurado())
       throw new ServiceUnavailableException('El asistente todavía no está activo');
     const mensajes = mensajesApi(chat, imagen);
@@ -149,6 +154,7 @@ export class PremiumService {
           saldo: u.saldo,
           ingreso: u.ingresoMensual ?? null,
           cartera,
+          resumenGastos: contexto,
         }),
         mensajes,
       );
