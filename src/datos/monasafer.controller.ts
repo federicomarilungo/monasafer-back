@@ -416,6 +416,12 @@ export class MonasaferController {
     return this.s.historial(u, n);
   }
 
+  /** Pagos y usos de un mes con su fecha, para el resumen por día (Fede, 30/12). */
+  @Get('movimientos')
+  movimientos(@UsuarioId() u: string, @Query('mes') mes: string) {
+    return this.s.movimientosDelMes(u, v.mes(mes));
+  }
+
   @Get('meses/:mes')
   resumen(@UsuarioId() u: string, @Param('mes') mes: string) {
     return this.s.resumen(u, v.mes(mes));

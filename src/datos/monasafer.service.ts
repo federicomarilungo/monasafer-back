@@ -907,6 +907,52 @@ export class MonasaferService implements Sesiones {
     return { ...resumen, hayAntes: !!antes };
   }
 
+  /**
+   * Cuándo salió la plata en un mes (Fede, 30/12: el resumen del mes con los gastos por día).
+   * Cada pago con su `pagadoEn` y cada uso de reserva con su `createdAt`, del mes en curso o
+   * de uno pasado (con el mismo tope de 3 meses atrás sin premium). En un pago, `monto` es lo
+   * que se descontó (0 si fue "sin saldo"): el front reparte por día los montos de su resumen
+   * y de acá toma solo la fecha.
+   */
+  async movimientosDelMes(usuarioId: string, mes: string) {
+    const actual = mesDe(this.hoy());
+    if (mes > actual) throw new BadRequestException('mes no puede ser un mes que viene');
+    if (mes < sumarMeses(actual, -MonasaferService.MESES_ATRAS_GRATIS)) {
+      const u = await this.usuarios.findById(oid(usuarioId), { premiumHasta: 1 }).lean();
+      if (!u?.premiumHasta || u.premiumHasta.getTime() <= Date.now())
+        throw new ForbiddenException('Ver más de 3 meses atrás es Premium');
+    }
+    const id = oid(usuarioId);
+    const [pagos, usos] = await Promise.all([
+      this.meses.find({ usuarioId: id, mes, pagado: true }).lean(),
+      this.usos.find({ usuarioId: id, mes }).lean(),
+    ]);
+    const ids = [...new Set([...pagos, ...usos].map((x) => String(x.gastoId)))].map(oid);
+    const gastos = await this.gastos
+      .find({ _id: { $in: ids }, usuarioId: id }, { nombre: 1, emoji: 1, tipo: 1, grupoId: 1 })
+      .lean();
+    const porId = new Map(gastos.map((g) => [String(g._id), g]));
+    const linea = (gastoId: Types.ObjectId, fecha: Date | null | undefined, monto: number, tipo: 'pago' | 'uso') => {
+      const g = porId.get(String(gastoId));
+      return {
+        gastoId: String(gastoId),
+        nombre: g?.nombre ?? '',
+        emoji: g?.emoji ?? '',
+        tipoGasto: g?.tipo ?? null,
+        grupoId: g?.grupoId ? String(g.grupoId) : null,
+        tipo,
+        monto,
+        fecha: fecha ? new Date(fecha).toISOString() : null,
+      };
+    };
+    const lista = [
+      ...pagos.map((e) => linea(e.gastoId, e.pagadoEn, e.montoPagado ?? 0, 'pago')),
+      ...usos.map((u) => linea(u.gastoId, (u as { createdAt?: Date }).createdAt, u.monto, 'uso')),
+    ];
+    lista.sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''));
+    return { mes, movimientos: lista };
+  }
+
   private async historialEntre(usuarioId: string, desde: string, hasta: string) {
     const id = oid(usuarioId);
     const [gastos, estados, usos] = await Promise.all([

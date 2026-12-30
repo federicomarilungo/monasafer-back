@@ -663,6 +663,42 @@ describe('API de Monasafer', () => {
     expect(ene).toMatchObject({ total: USD(500), hayAntes: false });
   });
 
+  it('movimientos del mes: cada pago y cada uso con su fecha, para el resumen por día', async () => {
+    const { auth } = await cuenta('movimientos@test.com');
+    const luz = (
+      await http
+        .post('/gastos')
+        .set(auth)
+        .send({ nombre: 'Luz', emoji: '⚡', monto: USD(40), tipo: 'fijo', mesInicio: '2026-10' })
+        .expect(201)
+    ).body;
+    const super_ = (
+      await http
+        .post('/gastos')
+        .set(auth)
+        .send({ nombre: 'Súper', emoji: '🛒', monto: USD(200), tipo: 'reserva', mesInicio: '2026-10' })
+        .expect(201)
+    ).body;
+    await http.post(`/gastos/${luz.id}/meses/2026-10/pagar`).set(auth).send({}).expect(200);
+    await http.post(`/gastos/${super_.id}/usos`).set(auth).send({ mes: '2026-10', monto: USD(25) }).expect(201);
+    const r = (await http.get('/movimientos?mes=2026-10').set(auth).expect(200)).body;
+    expect(r.mes).toBe('2026-10');
+    expect(r.movimientos).toHaveLength(2);
+    const pago = r.movimientos.find((m: { tipo: string }) => m.tipo === 'pago');
+    const uso = r.movimientos.find((m: { tipo: string }) => m.tipo === 'uso');
+    expect(pago).toMatchObject({ gastoId: luz.id, nombre: 'Luz', emoji: '⚡', monto: USD(40), tipoGasto: 'fijo' });
+    expect(uso).toMatchObject({ gastoId: super_.id, nombre: 'Súper', monto: USD(25) });
+    expect(Date.parse(pago.fecha)).not.toBeNaN();
+    expect(Date.parse(uso.fecha)).not.toBeNaN();
+    // Otra persona no ve nada; un mes que viene no; más de 3 atrás, solo premium.
+    const otra = await cuenta('movimientos2@test.com');
+    expect((await http.get('/movimientos?mes=2026-10').set(otra.auth).expect(200)).body.movimientos).toEqual([]);
+    await http.get('/movimientos?mes=2026-11').set(auth).expect(400);
+    await http.get('/movimientos?mes=2026-07').set(auth).expect(200);
+    await http.get('/movimientos?mes=2026-06').set(auth).expect(403);
+    await http.get('/movimientos').set(auth).expect(400);
+  });
+
   it('comentarios de mejora: se guardan, avisan por email y se van con la cuenta', async () => {
     const c = await cuenta('ideas@test.com');
     await http.post('/comentarios').send({ texto: 'hola' }).expect(401);
