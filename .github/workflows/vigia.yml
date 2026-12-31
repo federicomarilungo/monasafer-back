@@ -1,0 +1,49 @@
+# Vigía de afuera (Fede, 31/12/2026): cada 10 minutos mira si la web y la API contestan.
+# Si fallan tres intentos seguidos abre un issue que menciona a Fede (GitHub le manda un
+# mail); cuando vuelven, lo comenta y lo cierra. Lo que falla adentro de la API (la base,
+# muchos errores) lo avisa src/panel/vigia.service.ts.
+name: Vigía
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+concurrency: vigia
+jobs:
+  mirar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TITULO: '🚨 Monasafer no responde'
+    steps:
+      - name: Mirar la web y la API
+        id: mirar
+        run: |
+          probar() {
+            for i in 1 2 3; do
+              cuerpo=$(curl -fsS --max-time 20 "$1" 2>&1) && echo "$cuerpo" | grep -q "$2" && return 0
+              sleep 30
+            done
+            echo "$1 → $cuerpo" >> fallas.txt
+            return 1
+          }
+          : > fallas.txt
+          probar https://monasafer.com/api/salud '"base":true' || true
+          probar https://monasafer.com/ 'Monasafer' || true
+          if [ -s fallas.txt ]; then echo "cayo=1" >> "$GITHUB_OUTPUT"; cat fallas.txt; else echo "cayo=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Avisar o cerrar el aviso
+        run: |
+          abierto=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITULO\")][0].number // empty")
+          if [ "${{ steps.mirar.outputs.cayo }}" = "1" ]; then
+            if [ -z "$abierto" ]; then
+              cuerpo=$(printf '@federicomarilungo la web o la API de Monasafer no contestan (3 intentos en 1 minuto y medio).\n\n```\n%s\n```\n\nPanel de DigitalOcean: https://cloud.digitalocean.com/apps/2a6adb40-44d9-495f-8a21-90e022323162\n\nEste aviso se cierra solo cuando vuelvan.' "$(cat fallas.txt)")
+              gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITULO" -f body="$cuerpo"
+            fi
+            exit 1
+          elif [ -n "$abierto" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$abierto/comments" -f body="✅ Volvió: la web y la API contestan otra vez ($(TZ=America/Argentina/Buenos_Aires date '+%d/%m %H:%M'))."
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$abierto" -f state=closed
+          fi

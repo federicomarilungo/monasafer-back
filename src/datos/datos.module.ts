@@ -46,6 +46,10 @@ import { Comentario, ComentarioSchema } from '../comentarios/esquemas';
 import { ComentariosController } from '../comentarios/comentarios.controller';
 import { ComentariosService } from '../comentarios/comentarios.service';
 import { ResumenSemanalService } from '../comentarios/resumen.service';
+import { PanelController } from '../panel/panel.controller';
+import { PanelService } from '../panel/panel.service';
+import { RegistroInterceptor, RegistroUso } from '../panel/registro';
+import { VigiaService } from '../panel/vigia.service';
 
 @Module({
   imports: [
@@ -69,6 +73,7 @@ import { ResumenSemanalService } from '../comentarios/resumen.service';
     PremiumController,
     CajonController,
     ComentariosController,
+    PanelController,
   ],
   providers: [
     MonasaferService,
@@ -76,6 +81,9 @@ import { ResumenSemanalService } from '../comentarios/resumen.service';
     CajonService,
     ComentariosService,
     ResumenSemanalService,
+    RegistroUso,
+    PanelService,
+    VigiaService,
     FuenteCotizaciones,
     FuenteMercados,
     MercadoPago,
@@ -85,6 +93,7 @@ import { ResumenSemanalService } from '../comentarios/resumen.service';
     VerificadorGoogle,
     Correo,
     { provide: APP_GUARD, useClass: UsuarioGuard },
+    { provide: APP_INTERCEPTOR, useClass: RegistroInterceptor },
     { provide: APP_INTERCEPTOR, useClass: SinDuplicadosInterceptor },
   ],
 })

@@ -7,6 +7,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { esAdminPanel } from '../panel/admins';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { consumidoPorDias, Datos, historial, ingresoDelMes, mesDe, montoBase, proyectar, resumenDelMes, sumarMeses, vigente } from '../motor';
@@ -1082,6 +1083,8 @@ export class MonasaferService implements Sesiones {
         : null,
       ingresoCobradoMes: u.ingresoCobradoMes,
       ingresoMeses: this.ingresoMesesPublico(u, mesDe(this.hoy())),
+      // Solo para quien ve el panel de uso: el front muestra el botón (Fede, 31/12/2026).
+      ...(esAdminPanel(u.email) ? { panel: true } : {}),
     };
   }
 

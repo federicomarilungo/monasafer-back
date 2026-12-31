@@ -68,6 +68,22 @@ Sin `MONGO_URI` la API levanta solo con `GET /ping`, `GET /salud` y `POST /admin
 | `GET /movimientos?mes=AAAA-MM` | pagos (`pagadoEn`) y usos (`createdAt`) del mes con su fecha, nombre y emoji del gasto, para el resumen por día del front (Fede 30/12). En un pago `monto` es lo descontado (0 si fue sin saldo): el front reparte sus propios montos y toma la fecha. Mes que viene 400; más de 3 atrás, premium (403) |
 | `POST /comentarios` | `{tipo: idea\|error\|otro\|pedido, texto (hasta 2000), pantalla?}`: propuestas de mejora. Se guardan en `comentarios` (con copia de email y nombre, `estado: nuevo`) y avisan por Resend a `COMENTARIOS_PARA` (default admin@monasafer.com) con reply-to de la persona; sin Resend igual se guardan. 10 por día por persona. Se borran con la cuenta. Resumen semanal (Fede 20/11): los lunes 9:00 ART sale un email con todos los que siguen `estado: nuevo` (`src/comentarios/resumen*.ts`) a `RESUMEN_PARA` (si no, `COMENTARIOS_PARA`); una vez por turno gracias a `envios_resumen`, `RESUMEN_SEMANAL=0` lo apaga |
 
+## Panel de uso (Fede, 31/12/2026)
+
+`src/panel/`. `GET /panel` solo para admins (`admins.ts`: sha256 del email de Fede, más
+`PANEL_ADMINS`); a cualquier otro 404, y el perfil trae `panel: true` solo para ellos. Da
+usuarios (total, nuevos, activos hoy/7/30 días, si vuelven después de la primera semana,
+lista con último día), uso (gastos por tipo, pagos, usos, cajón, partes de la app por
+persona), Mona (mensajes y costo por día, cuánto queda de la carga: `IA_CREDITO_USD`,
+`IA_CREDITO_DESDE`) y salud (pedidos, errores 5xx y demoras por hora, últimos errores,
+reinicios). `RegistroInterceptor` anota cada pedido en memoria y `RegistroUso` vuelca una vez
+por minuto a `actividad` (persona y día), `salud_api` (por hora), `errores_api` y
+`arranques_api` (estas tres con TTL de 90 días). Los días activos también salen de los rastros
+con fecha (gastos, pagos, usos, cajón, Mona), así hay historia de antes del panel.
+Avisos: `VigiaService` manda mail (Resend, `PANEL_AVISOS_PARA` o admin@) si la base se
+desconecta 10 min o fallan 5+ pedidos y 20% en la hora (`VIGIA=0` lo apaga); la caída entera
+la ve `.github/workflows/vigia.yml` cada 10 min y abre un issue que menciona a Fede.
+
 ## Cajón de bananas (K1)
 
 `src/cajon/`. Bolsillos (`bolsillos`) con su unidad y decimales (USD 2, BTC 8); la
