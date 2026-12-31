@@ -89,7 +89,7 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
           type: ['string', 'null'],
           description: 'Id de un gasto de tipo grupo de la lista para cargarlo adentro (solo puntual o fijo); null = suelto',
         },
-        mes_inicio: { type: 'string', description: 'AAAA-MM; por defecto el mes actual' },
+        mes_inicio: { type: 'string', description: 'AAAA-MM. Por defecto el mes actual; en cuotas o con tarjeta, el mes siguiente (salvo que la persona diga otro mes)' },
         ya_pagado: {
           type: 'boolean',
           description: 'true si la persona cuenta algo que YA pagó ("gasté", "pagué", "compré"): puntual del mes actual que nace pagado. false si es algo que va a pagar, o si lo pagó con una tarjeta de crédito (se paga con el resumen)',
