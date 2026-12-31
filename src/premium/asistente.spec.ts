@@ -224,3 +224,7 @@ describe('asistente: cuentas, estado de la app y caché (Fede, 31/12)', () => {
     expect(datosDelPrompt(base)).toContain('Usa una sola cuenta');
   });
 });
+
+it('cuotas: la primera es el mes que viene salvo que la persona diga otro (Fede, 31/12)', () => {
+  expect(REGLAS_MONA).toContain('La primera cuota es el mes que viene');
+});

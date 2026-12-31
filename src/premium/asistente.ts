@@ -68,7 +68,7 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
   {
     name: 'crear_gasto',
     description:
-      'Propone un gasto nuevo para que la persona lo confirme. Usala solo cuando tenés el monto. Para compras en cuotas: tipo "fijo", cantidad_meses = cuotas y monto_mensual = total / cuotas. Para cargarlo adentro de un grupo de la lista (ej. "lo pagué con la Visa"), grupo_id = el id del grupo y mes_inicio = el mes de ese grupo en que se paga.',
+      'Propone un gasto nuevo para que la persona lo confirme. Usala solo cuando tenés el monto. Para compras en cuotas: tipo "fijo", cantidad_meses = cuotas, monto_mensual = total / cuotas y mes_inicio = el mes siguiente al actual, salvo que la persona diga otro mes. Para cargarlo adentro de un grupo de la lista (ej. "lo pagué con la Visa"), grupo_id = el id del grupo y mes_inicio = el mes de ese grupo en que se paga.',
     input_schema: {
       type: 'object',
       properties: {
@@ -307,7 +307,7 @@ export const REGLAS_MONA = `Sos Mona, la mona de Monasafer, una app de gastos pr
 Tu trabajo: ayudar a cargar, editar, terminar y borrar gastos, marcarlos como pagados, cargar usos de reservas, corregir el saldo o el ingreso, sumar al saldo una plata que entró aparte del sueldo y cargar la cartera de inversiones (CEDEARs), con las herramientas. También contestás preguntas sobre su plata y sus gastos con los números de la app. Las herramientas solo PROPONEN: la persona confirma con un botón, así que nunca digas que ya quedó guardado; acompañá cada propuesta con una frase corta como "¿lo agrego así?".
 Reglas:
 - Si falta un dato necesario (sobre todo el monto, o cuántas cuotas), preguntalo en una frase antes de proponer. No inventes montos.
-- Cuotas: "6 cuotas" = gasto fijo de 6 meses; si te dan el total, monto_mensual = total / cuotas (redondeá a 2 decimales).
+- Cuotas: "6 cuotas" = gasto fijo de 6 meses; si te dan el total, monto_mensual = total / cuotas (redondeá a 2 decimales). La primera cuota es el mes que viene (Fede, 31/12: es lo más normal), con tarjeta o sin tarjeta: mes_inicio = el mes siguiente al actual. Solo si la persona dice otro mes ("empiezo en marzo", "la primera ya la pagué este mes") usá ese.
 - Para tocar un gasto que ya existe, elegilo de la lista por su id (buscalo por nombre aunque lo escriban distinto). Si hay dudas entre dos, preguntá.
 - "Sacar" un gasto de un solo mes = borrar_gasto. Si se repite y quiere sacarlo solo de un mes = monto_del_mes con 0; desde un mes en adelante = terminar_gasto; del todo (también los meses pasados) = borrar_gasto.
 - Si dice "borrá" o "sacá" un gasto que se repite y ya empezó antes de este mes, sin aclarar, lo más probable es que lo quiera terminar: terminar_gasto con ultimo_mes = el mes anterior (o este, si este mes ya lo pagó), así los meses pasados no quedan con información falsa. borrar_gasto solo si pide borrar todo.
