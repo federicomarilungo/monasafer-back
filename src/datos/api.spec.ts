@@ -134,6 +134,33 @@ describe('API de Monasafer', () => {
     expect(vuelta.body.manualDesde).toBeUndefined();
   });
 
+  it('una reserva que bajaba sola y recibe un uso sigue donde estaba (Fede, 30/12)', async () => {
+    const { auth } = await cuenta('reserva-por-dias@test.com');
+    await http.patch('/perfil').set(auth).send({ saldo: USD(1000) }).expect(200);
+    const comida = (
+      await http
+        .post('/gastos')
+        .set(auth)
+        .send({ nombre: 'Comida', monto: USD(310), tipo: 'reserva', mesInicio: '2026-09', recurrente: true })
+        .expect(201)
+    ).body;
+    // 15/10 de un mes de 31 días: bajó 150 con los días, quedan 160. Usar 20 deja 140 (no 290).
+    await http.post(`/gastos/${comida.id}/usos`).set(auth).send({ mes: '2026-10', monto: USD(20), nota: 'verdu' }).expect(201);
+    const usos = (await http.get(`/gastos/${comida.id}/usos?mes=2026-10`).set(auth).expect(200)).body;
+    expect(usos).toHaveLength(2);
+    expect(usos.find((u: { porDias?: boolean }) => u.porDias)).toMatchObject({ monto: USD(150), sinSaldo: true });
+    const mes = (await http.get('/meses/2026-10').set(auth).expect(200)).body;
+    const linea = mes.gastos.find((l: { gastoId: string }) => l.gastoId === comida.id);
+    expect(linea).toMatchObject({ usado: USD(170), pendiente: USD(140) });
+    // Solo el uso de verdad bajó el saldo.
+    expect((await http.get('/perfil').set(auth).expect(200)).body.saldo).toBe(USD(980));
+    const g = (await http.get('/gastos').set(auth).expect(200)).body.find((x: { id: string }) => x.id === comida.id);
+    expect(g).toMatchObject({ modoReserva: 'manual', manualDesde: '2026-10' });
+    // Volver a pasarla a manual no anota otra vez.
+    await http.patch(`/gastos/${comida.id}`).set(auth).send({ modoReserva: 'manual' }).expect(200);
+    expect((await http.get(`/gastos/${comida.id}/usos?mes=2026-10`).set(auth).expect(200)).body).toHaveLength(2);
+  });
+
   it('registro, login y validaciones', async () => {
     await cuenta('login@test.com');
     await http
@@ -676,7 +703,7 @@ describe('API de Monasafer', () => {
       await http
         .post('/gastos')
         .set(auth)
-        .send({ nombre: 'Súper', emoji: '🛒', monto: USD(200), tipo: 'reserva', mesInicio: '2026-10' })
+        .send({ nombre: 'Súper', emoji: '🛒', monto: USD(200), tipo: 'reserva', modoReserva: 'manual', mesInicio: '2026-10' })
         .expect(201)
     ).body;
     await http.post(`/gastos/${luz.id}/meses/2026-10/pagar`).set(auth).send({}).expect(200);

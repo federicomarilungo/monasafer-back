@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Datos, historial, ingresoDelMes, mesDe, montoBase, proyectar, resumenDelMes, sumarMeses } from '../motor';
+import { consumidoPorDias, Datos, historial, ingresoDelMes, mesDe, montoBase, proyectar, resumenDelMes, sumarMeses, vigente } from '../motor';
 import { hashClave, Tokens, verificarClave } from '../auth/tokens';
 import { googleClientId, VerificadorGoogle } from '../auth/google';
 import { Sesiones } from '../auth/usuario.guard';
@@ -590,6 +590,7 @@ export class MonasaferService implements Sesiones {
       if (cambios.modoReserva === 'manual' && antes.modoReserva !== 'manual') {
         const actual = mesDe(this.hoy());
         set.manualDesde = antes.mesInicio < actual ? actual : null;
+        await this.anotarLoQueBajo(antes);
       } else if (cambios.modoReserva !== 'manual') set.manualDesde = null;
     }
     const g = await this.gastos
@@ -763,6 +764,35 @@ export class MonasaferService implements Sesiones {
 
   // ---- Reservas ----
 
+  /**
+   * Una reserva que bajaba sola y pasa a "cargo cada uso" en el mes de hoy: lo que ya bajó
+   * con los días queda como un uso sin saldo (`porDias`), así la reserva sigue donde estaba
+   * y los usos nuevos la bajan desde ahí (o la ponen en negativo). Fede, 30/12: si no, al
+   * cargar un uso la reserva casi vacía volvía a llenarse.
+   */
+  private async anotarLoQueBajo(g: GastoDb & { _id: Types.ObjectId }) {
+    const hoy = this.hoy();
+    const mes = mesDe(hoy);
+    if (g.tipo !== 'reserva' || g.modoReserva === 'manual') return;
+    if (!vigente(this.gastoPublico(g), mes)) return;
+    const estado = await this.meses.findOne({ gastoId: g._id, mes }).lean();
+    if (estado?.pagado) return;
+    const monto = estado?.montoDelMes ?? montoBase(this.gastoPublico(g), mes);
+    const usos = await this.usos.find({ gastoId: g._id, mes }, { monto: 1 }).lean();
+    const usado = usos.reduce((s, u) => s + u.monto, 0);
+    const consumido = consumidoPorDias(monto, usado, mes, hoy);
+    if (consumido > 0)
+      await this.usos.create({
+        usuarioId: g.usuarioId,
+        gastoId: g._id,
+        mes,
+        monto: consumido,
+        nota: '',
+        sinSaldo: true,
+        porDias: true,
+      });
+  }
+
   async agregarUso(
     usuarioId: string,
     gastoId: string,
@@ -775,6 +805,10 @@ export class MonasaferService implements Sesiones {
     const g = await this.gastoDe(usuarioId, gastoId);
     if (g.tipo !== 'reserva')
       throw new BadRequestException('Solo las reservas tienen usos');
+    // Un uso en una reserva que bajaba sola la pasa a "cargo cada uso" (lo hace el front, y
+    // acá también por si llega de otro lado, como Mona), con lo que ya bajó como usado.
+    if (g.modoReserva !== 'manual' && mes === mesDe(this.hoy()))
+      await this.editarGasto(usuarioId, gastoId, { modoReserva: 'manual' });
     const u = await this.usuario(usuarioId);
     const origen = await this.origenDelPago(usuarioId, u.moneda, cuentaId, monto, cantidad);
     const uso = await this.usos.create({
@@ -813,6 +847,7 @@ export class MonasaferService implements Sesiones {
       nota: u.nota,
       cuentaId: u.cuentaId ? String(u.cuentaId) : null,
       sinSaldo: !!u.sinSaldo,
+      ...(u.porDias ? { porDias: true } : {}),
     }));
   }
 
@@ -947,7 +982,11 @@ export class MonasaferService implements Sesiones {
     };
     const lista = [
       ...pagos.map((e) => linea(e.gastoId, e.pagadoEn, e.montoPagado ?? 0, 'pago')),
-      ...usos.map((u) => linea(u.gastoId, (u as { createdAt?: Date }).createdAt, u.monto, 'uso')),
+      ...usos.map((u) => ({
+        ...linea(u.gastoId, (u as { createdAt?: Date }).createdAt, u.monto, 'uso'),
+        // Lo que bajó con los días: el front lo reparte entre el 1 y esta fecha.
+        ...(u.porDias ? { porDias: true } : {}),
+      })),
     ];
     lista.sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''));
     return { mes, movimientos: lista };

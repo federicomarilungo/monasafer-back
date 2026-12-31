@@ -52,6 +52,17 @@ export function restanteReserva(
   return Math.round((monto * (dias - hoy.getDate())) / dias);
 }
 
+/**
+ * Lo que una reserva que bajaba sola ya consumió con los días y todavía no está en los usos
+ * (Fede, 30/12): al pasarla a "cargo cada uso" a mitad de mes, eso cuenta como usado. Si no,
+ * la reserva que estaba casi vacía volvía a llenarse y el primer uso la hacía arrancar de
+ * nuevo. Solo en el mes de hoy; en otro mes no bajó nada.
+ */
+export function consumidoPorDias(monto: number, usado: number, mes: Mes, hoy: Date): number {
+  if (mes !== mesDe(hoy)) return 0;
+  return Math.max(0, monto - usado - restanteReserva(monto, 'proporcional', 0, mes, hoy));
+}
+
 function linea(datos: Datos, g: Gasto, mes: Mes, hoy: Date): LineaGasto {
   const estado = datos.estados.find((e) => e.gastoId === g.id && e.mes === mes);
   const monto = estado?.montoDelMes ?? montoBase(g, mes);

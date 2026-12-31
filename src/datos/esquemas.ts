@@ -133,6 +133,11 @@ export class UsoReservaDb {
   @Prop({ type: Number, default: null }) cantidad: number | null;
   /** Usado sin restar de ninguna cuenta (Fede, 6/11): borrarlo no devuelve nada. */
   @Prop({ default: false }) sinSaldo: boolean;
+  /**
+   * Lo que la reserva bajó con los días hasta que pasó a "cargo cada uso" (Fede, 30/12). Es
+   * sin saldo: esa plata ya se fue de la cuenta en la vida real.
+   */
+  @Prop({ default: false }) porDias: boolean;
 }
 export const UsoReservaSchema = SchemaFactory.createForClass(UsoReservaDb);
 

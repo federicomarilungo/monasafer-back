@@ -3,6 +3,7 @@ import {
   proyectar,
   resumenDelMes,
   restanteReserva,
+  consumidoPorDias,
   vigente,
 } from './balance';
 import { sumarMeses, diasDelMes } from './meses';
@@ -61,6 +62,25 @@ describe('vigente', () => {
     };
     expect(vigente(cena, '2026-10')).toBe(true);
     expect(vigente(cena, '2026-11')).toBe(false);
+  });
+});
+
+describe('consumidoPorDias', () => {
+  // Caso de Fede (30/12/2026): Comida, 800.000 pesos por mes que bajaba con los días, con un
+  // uso de 20.000 del 11/12. El 30 le quedaban 25.806; cargó la verdu (23.500) y la reserva
+  // volvió a 756.500. Lo que ya bajó cuenta como usado, así quedan 2.306.
+  const dia30 = new Date(2026, 11, 30, 20, 58);
+  it('lo que bajó con los días y no está en los usos', () => {
+    const consumido = consumidoPorDias(80000000, 2000000, '2026-12', dia30);
+    expect(consumido).toBe(80000000 - 2000000 - Math.round(80000000 / 31));
+    const usado = 2000000 + consumido + 2350000;
+    expect(restanteReserva(80000000, 'manual', usado, '2026-12', dia30)).toBe(230645);
+  });
+  it('si los usos ya pasan lo que bajó, no suma nada', () => {
+    expect(consumidoPorDias(USD(200), USD(150), '2026-10', hoy)).toBe(0);
+  });
+  it('en otro mes no bajó nada', () => {
+    expect(consumidoPorDias(USD(200), 0, '2026-11', hoy)).toBe(0);
   });
 });
 
