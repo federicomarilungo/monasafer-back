@@ -1,4 +1,4 @@
-import { interpretarHerramienta, mensajesApi, promptSistema, GastoContexto } from './asistente';
+import { datosDelPrompt, interpretarHerramienta, mensajesApi, promptSistema, GastoContexto, REGLAS_MONA } from './asistente';
 
 const hoy = new Date(2026, 9, 20); // 20/10/2026
 const gastos: GastoContexto[] = [
@@ -181,5 +181,46 @@ describe('asistente: resumen de Métricas', () => {
     expect(p).toContain('viene de Métricas');
     expect(p).toContain('Regalos 2.500.000');
     expect(p).toContain('gastar menos');
+  });
+});
+
+describe('asistente: cuentas, estado de la app y caché (Fede, 31/12)', () => {
+  const id = 'a'.repeat(24);
+  it('si la persona nombra la cuenta, la propuesta la trae; si no, pregunta la app', () => {
+    expect(interpretarHerramienta('usar_reserva', { gasto_id: 'nafta', monto: 30, nota: 'YPF', cuenta_id: id }, gastos, hoy))
+      .toEqual({ accion: 'usar_reserva', gastoId: 'nafta', monto: 3000, nota: 'YPF', nombre: 'Nafta', cuentaId: id });
+    expect(interpretarHerramienta('pagar_gasto', { gasto_id: 'luz', mes: '2026-10', cuenta_id: 'principal' }, gastos, hoy))
+      .toEqual({ accion: 'pagar', gastoId: 'luz', mes: '2026-10', nombre: 'Luz', cuentaId: 'principal' });
+    expect(interpretarHerramienta('sumar_ingreso', { monto: 500, detalle: 'Changa', cuenta_id: 'cualquiera' }, gastos, hoy))
+      .toEqual({ accion: 'sumar_ingreso', monto: 50000, detalle: 'Changa' });
+    const pizza = interpretarHerramienta('crear_gasto', {
+      nombre: 'Pizza', emoji: '🍕', monto_mensual: 120, tipo: 'puntual', mes_inicio: '2026-10',
+      cantidad_meses: null, modo_reserva: null, grupo_id: null, ya_pagado: true, cuenta_id: id,
+    }, gastos, hoy);
+    expect(pizza).toMatchObject({ accion: 'crear_gasto', yaPagado: true, cuentaId: id });
+    // Algo que va a pagar no lleva cuenta: todavía no salió de ningún lado.
+    const futuro = interpretarHerramienta('crear_gasto', {
+      nombre: 'Regalo', emoji: '🎁', monto_mensual: 120, tipo: 'puntual', mes_inicio: '2026-11',
+      cantidad_meses: null, modo_reserva: null, grupo_id: null, ya_pagado: false, cuenta_id: id,
+    }, gastos, hoy);
+    expect(futuro).not.toHaveProperty('cuentaId');
+  });
+
+  it('las reglas son iguales para todos (van con caché) y lo de cada persona va aparte', () => {
+    expect(REGLAS_MONA).not.toMatch(/\d{4}-\d{2}/);
+    const base = { hoy, moneda: 'ARS', idioma: 'es', nombre: 'Fede', gastos };
+    const d = datosDelPrompt({
+      ...base,
+      estadoApp: 'Te sobra a fin de mes: $ 120.000',
+      cuentas: [
+        { id: 'principal', nombre: 'Banco', emoji: '🏦', moneda: 'ARS', saldo: 100000 },
+        { id, nombre: 'Mercado Pago', emoji: '💙', moneda: 'ARS', saldo: 5000 },
+      ],
+    });
+    expect(d).toContain('Mes actual: 2026-10');
+    expect(d).toContain('Te sobra a fin de mes: $ 120.000');
+    expect(d).toContain(`id=${id} 💙 Mercado Pago (50 ARS)`);
+    expect(promptSistema(base)).toBe(`${REGLAS_MONA}\n${datosDelPrompt(base)}`);
+    expect(datosDelPrompt(base)).toContain('Usa una sola cuenta');
   });
 });

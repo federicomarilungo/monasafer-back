@@ -200,6 +200,9 @@ export class UsoIa {
   @Prop({ required: true }) modelo: string;
   @Prop({ default: 0 }) entrada: number;
   @Prop({ default: 0 }) salida: number;
+  /** Tokens de entrada leídos de la caché (cuestan un décimo) y escritos en ella (1,25×). */
+  @Prop({ default: 0 }) cacheLeida: number;
+  @Prop({ default: 0 }) cacheEscrita: number;
   @Prop({ default: 0 }) costoUsd: number;
 }
 export const UsoIaSchema = SchemaFactory.createForClass(UsoIa);

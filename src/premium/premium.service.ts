@@ -10,6 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Gasto, mesDe, montoBase } from '../motor';
 import {
+  Cuenta,
   GastoDb,
   MesGasto,
   Suscripcion,
@@ -28,7 +29,8 @@ import {
   mensajesApi,
   MODELO_IA,
   PRECIOS,
-  promptSistema,
+  datosDelPrompt,
+  REGLAS_MONA,
   Propuesta,
 } from './asistente';
 
@@ -49,6 +51,7 @@ export class PremiumService {
     @InjectModel(MesGasto.name) private readonly meses: Model<MesGasto>,
     @InjectModel(Suscripcion.name) private readonly suscripciones: Model<Suscripcion>,
     @InjectModel(UsoIa.name) private readonly usosIa: Model<UsoIa>,
+    @InjectModel(Cuenta.name) private readonly cuentas: Model<Cuenta>,
     private readonly mp: MercadoPago,
     private readonly ia: ClienteIa,
     private readonly cajon: CajonService,
@@ -105,6 +108,7 @@ export class PremiumService {
     chat: MensajeChat[],
     imagen: ImagenChat | null = null,
     contexto: string | null = null,
+    estadoApp: string | null = null,
   ) {
     if (!this.ia.configurado())
       throw new ServiceUnavailableException('El asistente todavía no está activo');
@@ -142,10 +146,15 @@ export class PremiumService {
     const cartera = (await this.cajon.cajon(usuarioId)).bolsillos
       .filter((b) => b.mercado === 'cedear')
       .map((b) => ({ ticker: b.unidad, cantidad: b.cantidad }));
+    const cuentas = await this.cuentas
+      .find({ usuarioId: u._id, archivada: { $ne: true } }, { nombre: 1, emoji: 1, moneda: 1, saldo: 1 })
+      .limit(20)
+      .lean();
     let respuesta;
     try {
       respuesta = await this.ia.preguntar(
-        promptSistema({
+        REGLAS_MONA,
+        datosDelPrompt({
           hoy,
           moneda: u.moneda,
           idioma: u.idioma,
@@ -155,6 +164,13 @@ export class PremiumService {
           ingreso: u.ingresoMensual ?? null,
           cartera,
           resumenGastos: contexto,
+          estadoApp,
+          cuentas: cuentas.length
+            ? [
+                { id: 'principal', nombre: u.nombreCuentaPrincipal || 'Principal', emoji: '🏦', moneda: u.moneda, saldo: u.saldo },
+                ...cuentas.map((c) => ({ id: String(c._id), nombre: c.nombre, emoji: c.emoji, moneda: c.moneda, saldo: c.saldo })),
+              ]
+            : [],
         }),
         mensajes,
       );
@@ -166,13 +182,17 @@ export class PremiumService {
     const [pEntrada, pSalida] = PRECIOS[MODELO_IA];
     const entrada = respuesta.usage.input_tokens;
     const salida = respuesta.usage.output_tokens;
+    const cacheLeida = respuesta.usage.cache_read_input_tokens ?? 0;
+    const cacheEscrita = respuesta.usage.cache_creation_input_tokens ?? 0;
     await this.usosIa.create({
       usuarioId: u._id,
       dia,
       modelo: MODELO_IA,
       entrada,
       salida,
-      costoUsd: (entrada * pEntrada + salida * pSalida) / 1e6,
+      cacheLeida,
+      cacheEscrita,
+      costoUsd: (entrada * pEntrada + cacheLeida * pEntrada * 0.1 + cacheEscrita * pEntrada * 1.25 + salida * pSalida) / 1e6,
     });
     if (respuesta.stop_reason === 'refusal')
       return {

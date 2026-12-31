@@ -126,6 +126,13 @@ mes + acumulado de meses anteriores.
   sin gastar mensajes) Mona lee una captura: ticket, resumen de tarjeta o portafolio del broker.
   Con `contexto` (texto, hasta 6000) Mona recibe el resumen de Métricas (gasto por mes y por
   categoría con sus gastos) del botón "¿Cómo gasto menos?" y ahí sí da ideas para recortar (Fede 30/12).
+  Con `estado` (texto, hasta 6000) el front manda cómo está hoy con los números de la pantalla (saldo de
+  todas las cuentas, por gastar, lo que sobra, lo que queda de cada reserva) y Mona contesta preguntas con
+  eso (Fede, 31/12). El back le pasa además las cuentas con su id: `pagar_gasto`, `usar_reserva`,
+  `sumar_ingreso` y `crear_gasto` ya pagado llevan `cuenta_id` si la persona nombró la cuenta (la propuesta
+  trae `cuentaId`, el front la deja marcada); si no, el front pregunta como a mano. Las reglas
+  (`REGLAS_MONA`, iguales para todos) van con caché de prompt y lo de cada persona en otro bloque; `uso_ia`
+  guarda `cacheLeida`/`cacheEscrita` y el costo las cuenta a 0,1× y 1,25×.
   La imagen va con el último mensaje y no se guarda; el body JSON acepta hasta 3 MB (`main.ts`).
   Prompt y validación en `src/premium/asistente.ts`. Cada llamada
   queda en `uso_ia` (tokens y costo); tope global `IA_PRESUPUESTO_DIARIO_USD` (default 1)

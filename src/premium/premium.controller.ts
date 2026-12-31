@@ -63,7 +63,12 @@ export class PremiumController {
     if (c !== undefined && c !== null && typeof c !== 'string')
       throw new BadRequestException('contexto: texto');
     const contexto = typeof c === 'string' ? c.slice(0, 6000).trim() || null : null;
-    return this.s.asistente(u, chat, imagen(v.objeto(body).imagen), contexto);
+    // Cómo está hoy, con los números que ve en la app (Fede, 31/12): para contestar preguntas.
+    const e = v.objeto(body).estado;
+    if (e !== undefined && e !== null && typeof e !== 'string')
+      throw new BadRequestException('estado: texto');
+    const estado = typeof e === 'string' ? e.slice(0, 6000).trim() || null : null;
+    return this.s.asistente(u, chat, imagen(v.objeto(body).imagen), contexto, estado);
   }
 
   @Post('premium/suscribir')

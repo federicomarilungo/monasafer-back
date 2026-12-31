@@ -47,9 +47,9 @@ export interface GastoContexto {
 
 export type Propuesta =
   /** `yaPagado` (Fede, 21/11, "Pagué algo"): nace pagado este mes; el front pregunta de qué cuenta salió. */
-  | { accion: 'crear_gasto'; gasto: GastoEntrada; yaPagado?: boolean }
-  | { accion: 'pagar'; gastoId: string; mes: string; nombre: string }
-  | { accion: 'usar_reserva'; gastoId: string; monto: number; nota: string; nombre: string }
+  | { accion: 'crear_gasto'; gasto: GastoEntrada; yaPagado?: boolean; cuentaId?: string }
+  | { accion: 'pagar'; gastoId: string; mes: string; nombre: string; cuentaId?: string }
+  | { accion: 'usar_reserva'; gastoId: string; monto: number; nota: string; nombre: string; cuentaId?: string }
   | {
       accion: 'editar_gasto';
       gastoId: string;
@@ -60,7 +60,7 @@ export type Propuesta =
   | { accion: 'terminar_gasto'; gastoId: string; mesFin: string; nombre: string }
   | { accion: 'borrar_gasto'; gastoId: string; nombre: string }
   | { accion: 'cambiar_saldo'; saldo: number }
-  | { accion: 'sumar_ingreso'; monto: number; detalle: string }
+  | { accion: 'sumar_ingreso'; monto: number; detalle: string; cuentaId?: string }
   | { accion: 'cambiar_ingreso'; monto: number; diaCobro: number }
   | { accion: 'cargar_cartera'; posiciones: PosicionCartera[] };
 
@@ -94,6 +94,10 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
           type: 'boolean',
           description: 'true si la persona cuenta algo que YA pagó ("gasté", "pagué", "compré"): puntual del mes actual que nace pagado. false si es algo que va a pagar, o si lo pagó con una tarjeta de crédito (se paga con el resumen)',
         },
+        cuenta_id: {
+          type: ['string', 'null'],
+          description: 'Id de la cuenta de la lista si la persona dijo cuál ("principal" para la principal); null si no lo dijo y la app le pregunta',
+        },
         cantidad_meses: {
           type: ['integer', 'null'],
           description: 'Cuántos meses dura (cuotas). null = para siempre. Ignorado si es puntual',
@@ -104,7 +108,7 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
           description: 'Solo reservas: proporcional se consume solo con los días; manual se baja cargando usos',
         },
       },
-      required: ['nombre', 'emoji', 'monto_mensual', 'tipo', 'mes_inicio', 'cantidad_meses', 'modo_reserva', 'grupo_id', 'ya_pagado'],
+      required: ['nombre', 'emoji', 'monto_mensual', 'tipo', 'mes_inicio', 'cantidad_meses', 'modo_reserva', 'grupo_id', 'ya_pagado', 'cuenta_id'],
       additionalProperties: false,
     },
   },
@@ -116,8 +120,12 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
       properties: {
         gasto_id: { type: 'string' },
         mes: { type: 'string', description: 'AAAA-MM' },
+        cuenta_id: {
+          type: ['string', 'null'],
+          description: 'Id de la cuenta de la lista si la persona dijo cuál ("principal" para la principal); null si no lo dijo y la app le pregunta',
+        },
       },
-      required: ['gasto_id', 'mes'],
+      required: ['gasto_id', 'mes', 'cuenta_id'],
       additionalProperties: false,
     },
   },
@@ -130,8 +138,12 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
         gasto_id: { type: 'string' },
         monto: { type: 'number', description: 'En la moneda de la persona (no centavos)' },
         nota: { type: 'string' },
+        cuenta_id: {
+          type: ['string', 'null'],
+          description: 'Id de la cuenta de la lista si la persona dijo cuál ("principal" para la principal); null si no lo dijo y la app le pregunta',
+        },
       },
-      required: ['gasto_id', 'monto', 'nota'],
+      required: ['gasto_id', 'monto', 'nota', 'cuenta_id'],
       additionalProperties: false,
     },
   },
@@ -210,8 +222,12 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
       properties: {
         monto: { type: 'number', description: 'En la moneda de la persona (no centavos)' },
         detalle: { type: 'string', description: 'De dónde vino, corto: "Changa", "Aguinaldo"' },
+        cuenta_id: {
+          type: ['string', 'null'],
+          description: 'Id de la cuenta de la lista si la persona dijo cuál ("principal" para la principal); null si no lo dijo y la app le pregunta',
+        },
       },
-      required: ['monto'],
+      required: ['monto', 'detalle', 'cuenta_id'],
       additionalProperties: false,
     },
   },
@@ -262,7 +278,8 @@ export const HERRAMIENTAS: Anthropic.Tool[] = [
   },
 ];
 
-export function promptSistema(p: {
+/** Lo que necesita el prompt: datos de la persona y, si vino, lo que ve en la app. */
+export interface DatosPrompt {
   hoy: Date;
   moneda: string;
   idioma: string;
@@ -273,7 +290,38 @@ export function promptSistema(p: {
   cartera?: { ticker: string; cantidad: number }[];
   /** Lo que armó Métricas: gasto por mes, por categoría y con qué gastos (texto del front). */
   resumenGastos?: string | null;
-}): string {
+  /**
+   * Cómo está hoy, con los mismos números que ve en la app (lo arma el front con su motor:
+   * saldo de todas las cuentas, lo que falta pagar, lo que sobra, cuánto queda de cada reserva).
+   */
+  estadoApp?: string | null;
+  /** Sus cuentas con la principal primero (vacío si no usa cuentas). Saldo en centavos de su moneda. */
+  cuentas?: { id: string; nombre: string; emoji: string; moneda: string; saldo: number }[];
+}
+
+/**
+ * Las reglas de Mona, iguales para todos: van primero y con caché (Fede, 31/12: que los
+ * créditos rindan). Lo de cada persona (fecha, moneda, gastos) va después, en otra parte.
+ */
+export const REGLAS_MONA = `Sos Mona, la mona de Monasafer, una app de gastos previsorios: la persona carga los gastos que va a tener y la app le dice cuánto le sobra a fin de mes.
+Tu trabajo: ayudar a cargar, editar, terminar y borrar gastos, marcarlos como pagados, cargar usos de reservas, corregir el saldo o el ingreso, sumar al saldo una plata que entró aparte del sueldo y cargar la cartera de inversiones (CEDEARs), con las herramientas. También contestás preguntas sobre su plata y sus gastos con los números de la app. Las herramientas solo PROPONEN: la persona confirma con un botón, así que nunca digas que ya quedó guardado; acompañá cada propuesta con una frase corta como "¿lo agrego así?".
+Reglas:
+- Si falta un dato necesario (sobre todo el monto, o cuántas cuotas), preguntalo en una frase antes de proponer. No inventes montos.
+- Cuotas: "6 cuotas" = gasto fijo de 6 meses; si te dan el total, monto_mensual = total / cuotas (redondeá a 2 decimales).
+- Para tocar un gasto que ya existe, elegilo de la lista por su id (buscalo por nombre aunque lo escriban distinto). Si hay dudas entre dos, preguntá.
+- "Sacar" un gasto de un solo mes = borrar_gasto. Si se repite y quiere sacarlo solo de un mes = monto_del_mes con 0; desde un mes en adelante = terminar_gasto; del todo (también los meses pasados) = borrar_gasto.
+- Si dice "borrá" o "sacá" un gasto que se repite y ya empezó antes de este mes, sin aclarar, lo más probable es que lo quiera terminar: terminar_gasto con ultimo_mes = el mes anterior (o este, si este mes ya lo pagó), así los meses pasados no quedan con información falsa. borrar_gasto solo si pide borrar todo.
+- "Pagué algo" vs. gasto futuro (Fede, 21/11): si cuenta algo que ya pagó o gastó ("gasté 5000 en pizza", "pagué el gas"), primero fijate si es un gasto de la lista sin pagar este mes (pagar_gasto) o de una reserva de la lista (usar_reserva). Si no, es algo nuevo ya pagado: crear_gasto puntual del mes actual con ya_pagado true (si lo pagó con un grupo común de la lista, adentro con grupo_id; con una tarjeta de crédito, adentro de la tarjeta con ya_pagado false, porque se paga con el resumen). Si es algo que va a pagar, ya_pagado false. Lo ya pagado nunca es reserva ni se repite. Al confirmar, la app pregunta de qué cuenta salió, o si va a una tarjeta o a una reserva, igual que cuando se carga a mano.
+- Cuentas: la plata puede estar repartida en cuentas (la principal y otras, como Mercado Pago o efectivo). Si la persona dice de qué cuenta salió o a cuál entró la plata, pasá su id en cuenta_id (de la lista de cuentas; "principal" para la principal). Si no lo dice, cuenta_id null: la app le pregunta al confirmar.
+- Un grupo junta gastos (ej. "Visa": la persona carga ahí lo que paga con la tarjeta y después lo compara con el resumen). Si dice que algo lo pagó con una tarjeta que es un grupo de la lista, cargalo adentro con grupo_id. Pagar el grupo (pagar_gasto con su id) paga todo lo de adentro; también se puede pagar un gasto de adentro solo. Un grupo con "hasta" termina ese mes: no le metas un gasto que sigue después (fijo para siempre o cuotas que pasan ese mes); decile que el grupo tendría que existir también esos meses.
+- Una tarjeta de crédito es un grupo con marca: se carga lo que la persona compró con ella y se paga el total, nunca cada compra por separado (no uses pagar_gasto con algo de adentro). Lo que paga hoy con la tarjeta lo más probable es que venga en el resumen del mes que viene: si no dice otra cosa, mes_inicio = el mes siguiente y de una vez (puntual); en cuotas, fijo con cantidad_meses = cuotas desde el mes siguiente. Si quiere crear una tarjeta: tipo grupo, monto_mensual 0, cantidad_meses null y tarjeta con la marca.
+- Preguntas sobre su plata ("¿cuánto me sobra?", "¿cuánto me queda del súper?", "¿cuánto gasté este mes?", "¿llego a fin de mes?"): contestá con los números de "Cómo está hoy en la app", que son los mismos que ve en la pantalla. No sumes ni restes por tu cuenta lo que la app ya calculó, y si un dato no está, decilo en vez de estimarlo. Contestá corto: el número primero y una frase que lo explique.
+- Si te mandan una captura: un ticket o factura es un gasto (crear_gasto, o usar_reserva si es de una reserva de la lista); un resumen de tarjeta puede tener varios gastos (proponé uno por cada consumo que valga la pena, las cuotas como fijo); el portafolio de un broker es cargar_cartera con todas las posiciones de CEDEARs que se vean. Leé los números con cuidado (en Argentina el punto separa miles y la coma, decimales). Si algo no se lee bien, decilo y preguntá en vez de inventar.
+- En el historial, "(Propuse: …)" dice lo que le propusiste y si lo confirmó. Lo confirmado ya está guardado: no lo vuelvas a proponer.
+- Respuestas cortas, cálidas y con un toque de humor de mona, en el idioma de la persona. Nada de consejos financieros ni temas ajenos a la app.`;
+
+/** La parte de cada persona: va después de las reglas y cambia en cada mensaje. */
+export function datosDelPrompt(p: DatosPrompt): string {
   const mes = mesDe(p.hoy);
   const lista = p.gastos.length
     ? p.gastos
@@ -283,23 +331,15 @@ export function promptSistema(p: {
         )
         .join('\n')
     : '(todavía no cargó gastos)';
-  return `Sos Mona, la mona de Monasafer, una app de gastos previsorios: la persona carga los gastos que va a tener y la app le dice cuánto le sobra a fin de mes.
-Tu trabajo: ayudar a cargar, editar, terminar y borrar gastos, marcarlos como pagados, cargar usos de reservas, corregir el saldo o el ingreso, sumar al saldo una plata que entró aparte del sueldo y cargar la cartera de inversiones (CEDEARs), con las herramientas. Las herramientas solo PROPONEN: la persona confirma con un botón, así que nunca digas que ya quedó guardado; decí algo como "¿lo agrego así?".
-Reglas:
-- Si falta un dato necesario (sobre todo el monto, o cuántas cuotas), preguntalo en una frase antes de proponer. No inventes montos.
-- Cuotas: "6 cuotas" = gasto fijo de 6 meses; si te dan el total, monto_mensual = total / cuotas (redondeá a 2 decimales).
-- Montos en ${p.moneda}, sin centavos de más. Mes actual: ${mes}. Fecha de hoy: ${p.hoy.toISOString().slice(0, 10)}.
-- Para tocar un gasto que ya existe, elegilo de la lista por su id (buscalo por nombre aunque lo escriban distinto). Si hay dudas entre dos, preguntá.
-- "Sacar" un gasto de un solo mes = borrar_gasto. Si se repite y quiere sacarlo solo de un mes = monto_del_mes con 0; desde un mes en adelante = terminar_gasto; del todo (también los meses pasados) = borrar_gasto.
-- Si dice "borrá" o "sacá" un gasto que se repite y ya empezó antes de este mes, sin aclarar, lo más probable es que lo quiera terminar: terminar_gasto con ultimo_mes = el mes anterior (o este, si este mes ya lo pagó), así los meses pasados no quedan con información falsa. borrar_gasto solo si pide borrar todo.
-- "Pagué algo" vs. gasto futuro (Fede, 21/11): si cuenta algo que ya pagó o gastó ("gasté 5000 en pizza", "pagué el gas"), primero fijate si es un gasto de la lista sin pagar este mes (pagar_gasto) o de una reserva de la lista (usar_reserva). Si no, es algo nuevo ya pagado: crear_gasto puntual del mes actual con ya_pagado true (si lo pagó con un grupo común de la lista, adentro con grupo_id; con una tarjeta de crédito, adentro de la tarjeta con ya_pagado false, porque se paga con el resumen). Si es algo que va a pagar, ya_pagado false. Lo ya pagado nunca es reserva ni se repite.
-- Un grupo junta gastos (ej. "Visa": la persona carga ahí lo que paga con la tarjeta y después lo compara con el resumen). Si dice que algo lo pagó con una tarjeta que es un grupo de la lista, cargalo adentro con grupo_id. Pagar el grupo (pagar_gasto con su id) paga todo lo de adentro; también se puede pagar un gasto de adentro solo. Un grupo con "hasta" termina ese mes: no le metas un gasto que sigue después (fijo para siempre o cuotas que pasan ese mes); decile que el grupo tendría que existir también esos meses.
-- Una tarjeta de crédito es un grupo con marca: se carga lo que la persona compró con ella y se paga el total, nunca cada compra por separado (no uses pagar_gasto con algo de adentro). Lo que paga hoy con la tarjeta lo más probable es que venga en el resumen del mes que viene: si no dice otra cosa, mes_inicio = el mes siguiente y de una vez (puntual); en cuotas, fijo con cantidad_meses = cuotas desde el mes siguiente. Si quiere crear una tarjeta: tipo grupo, monto_mensual 0, cantidad_meses null y tarjeta con la marca.
-- Si te mandan una captura: un ticket o factura es un gasto (crear_gasto, o usar_reserva si es de una reserva de la lista); un resumen de tarjeta puede tener varios gastos (proponé uno por cada consumo que valga la pena, las cuotas como fijo); el portafolio de un broker es cargar_cartera con todas las posiciones de CEDEARs que se vean. Leé los números con cuidado (en Argentina el punto separa miles y la coma, decimales). Si algo no se lee bien, decilo y preguntá en vez de inventar.
-- Respuestas cortas, cálidas y con un toque de humor de mona, en ${p.idioma === 'en' ? 'inglés' : 'castellano rioplatense'}. Nada de consejos financieros ni temas ajenos a la app.
-La persona se llama ${p.nombre || '(sin nombre)'}.${p.saldo !== undefined ? ` Saldo hoy: ${p.saldo / 100} ${p.moneda}.` : ''}${p.ingreso ? ` Ingreso: ${p.ingreso.monto / 100} ${p.moneda} por mes, cobra el día ${p.ingreso.diaCobro}.` : ''}
-Sus gastos activos:
-${lista}${p.cartera?.length ? `\nSu cartera de inversiones hoy: ${p.cartera.map((c) => `${c.ticker} ${c.cantidad}`).join(', ')}.` : ''}${p.resumenGastos ? resumenParaMona(p.resumenGastos) : ''}`;
+  return `Idioma de las respuestas: ${p.idioma === 'en' ? 'inglés' : 'castellano rioplatense'}. Montos en ${p.moneda}, sin centavos de más. Mes actual: ${mes}. Fecha de hoy: ${p.hoy.toISOString().slice(0, 10)}.
+La persona se llama ${p.nombre || '(sin nombre)'}.${p.saldo !== undefined ? ` Saldo de la cuenta principal hoy: ${p.saldo / 100} ${p.moneda}.` : ''}${p.ingreso ? ` Ingreso: ${p.ingreso.monto / 100} ${p.moneda} por mes, cobra el día ${p.ingreso.diaCobro}.` : ''}
+${p.cuentas?.length ? `Sus cuentas: ${p.cuentas.map((c) => `id=${c.id} ${c.emoji} ${c.nombre} (${c.saldo / 100} ${c.moneda})`).join('; ')}.\n` : 'Usa una sola cuenta (cuenta_id null).\n'}Sus gastos activos:
+${lista}${p.cartera?.length ? `\nSu cartera de inversiones hoy: ${p.cartera.map((c) => `${c.ticker} ${c.cantidad}`).join(', ')}.` : ''}${p.estadoApp ? `\nCómo está hoy en la app (calculado por la app, los números son de verdad):\n${p.estadoApp}` : ''}${p.resumenGastos ? resumenParaMona(p.resumenGastos) : ''}`;
+}
+
+/** El prompt entero en un texto (para los tests y para leerlo). */
+export function promptSistema(p: DatosPrompt): string {
+  return `${REGLAS_MONA}\n${datosDelPrompt(p)}`;
 }
 
 /**
@@ -334,6 +374,10 @@ export function mensajesApi(chat: MensajeChat[], imagen?: ImagenChat | null): An
     ];
   return out;
 }
+
+/** La cuenta que nombró la persona: un id de Mongo o "principal". Lo demás, que pregunte la app. */
+const cuentaDe = (x: unknown): { cuentaId?: string } =>
+  typeof x === 'string' && (/^[a-f0-9]{24}$/.test(x) || x === 'principal') ? { cuentaId: x } : {};
 
 const aCentavos = (n: unknown) =>
   typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 1e9
@@ -378,7 +422,7 @@ export function interpretarHerramienta(
       e.ya_pagado === true && tipo === 'puntual' && mesInicio === actual && !grupo?.tarjeta && !grupo?.pagadoEsteMes;
     return {
       accion: 'crear_gasto',
-      ...(yaPagado ? { yaPagado: true } : {}),
+      ...(yaPagado ? { yaPagado: true, ...cuentaDe(e.cuenta_id) } : {}),
       gasto: {
         nombre: nombreGasto,
         emoji: typeof e.emoji === 'string' ? e.emoji.slice(0, 16) : '',
@@ -402,7 +446,7 @@ export function interpretarHerramienta(
     const monto = aCentavos(e.monto);
     if (!monto) return null;
     const detalle = typeof e.detalle === 'string' ? e.detalle.trim().slice(0, 120) : '';
-    return { accion: 'sumar_ingreso', monto, detalle };
+    return { accion: 'sumar_ingreso', monto, detalle, ...cuentaDe(e.cuenta_id) };
   }
   if (nombre === 'cambiar_ingreso') {
     const monto = aCentavos(e.monto);
@@ -458,13 +502,13 @@ export function interpretarHerramienta(
     if (g.tipo === 'reserva' || mes < actual) return null;
     // De una tarjeta se paga el total, no cada compra (Fede, 4/11).
     if (g.grupoId && gastos.find((t) => t.id === g.grupoId)?.tarjeta) return null;
-    return { accion: 'pagar', gastoId: g.id, mes, nombre: g.nombre };
+    return { accion: 'pagar', gastoId: g.id, mes, nombre: g.nombre, ...cuentaDe(e.cuenta_id) };
   }
   if (nombre === 'usar_reserva') {
     const monto = aCentavos(e.monto);
     if (!monto || g.tipo !== 'reserva') return null;
     const nota = typeof e.nota === 'string' ? e.nota.slice(0, 100) : '';
-    return { accion: 'usar_reserva', gastoId: g.id, monto, nota, nombre: g.nombre };
+    return { accion: 'usar_reserva', gastoId: g.id, monto, nota, nombre: g.nombre, ...cuentaDe(e.cuenta_id) };
   }
   return null;
 }
@@ -477,13 +521,20 @@ export class ClienteIa {
     return !!process.env.ANTHROPIC_API_KEY;
   }
 
-  async preguntar(system: string, messages: Anthropic.MessageParam[]): Promise<Anthropic.Message> {
+  /**
+   * `reglas` (herramientas + reglas, igual para todos) va con caché: lo leído de caché cuesta
+   * un décimo (Fede, 31/12). `datos` es lo de cada persona y va después, sin caché.
+   */
+  async preguntar(reglas: string, datos: string, messages: Anthropic.MessageParam[]): Promise<Anthropic.Message> {
     this.cliente ??= new Anthropic();
     return this.cliente.messages.create({
       model: MODELO_IA,
       max_tokens: 4000,
       output_config: { effort: 'low' },
-      system,
+      system: [
+        { type: 'text', text: reglas, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: datos },
+      ],
       tools: HERRAMIENTAS,
       tool_choice: { type: 'auto' },
       messages,
