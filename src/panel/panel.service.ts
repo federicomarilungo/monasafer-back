@@ -24,10 +24,10 @@ const RASTROS: [string, string][] = [
   ['comentarios', 'createdAt'],
 ];
 
-/** Lo que cuesta Mona: la carga de Fede del 31/12/2026 (IA_CREDITO_USD y IA_CREDITO_DESDE la cambian). */
+/** Lo que cuesta Mona: la carga de Fede del 30/12/2026 a la noche (hora argentina) (IA_CREDITO_USD y IA_CREDITO_DESDE la cambian). */
 const credito = () => ({
   usd: Number(process.env.IA_CREDITO_USD ?? 20),
-  desde: process.env.IA_CREDITO_DESDE ?? '2026-12-31',
+  desde: process.env.IA_CREDITO_DESDE ?? '2026-12-30',
 });
 
 /** Arma los números del panel de uso (Fede, 31/12/2026). Solo lectura. */
